@@ -7,6 +7,18 @@
 - [Shell (macOS / Linux / OpenWrt)](#macos--linux--openwrt)
 - [PowerShell (Windows)](#windows)
 
+## 使用 Clash / TUN 时
+
+脚本优先查询学校的 `online_list` 接口，按 `is_owner_ip` 判断本机是否在线。接口不可用或无法判断时，再通过 Apple 连通性页面检测。查询和登录都连接 `10.1.1.1:802`，使用 `portal.csu.edu.cn` 校验 HTTPS 证书。
+
+- 若 TUN 接管了校园网流量，请让 `10.1.1.1/32` 直连。仅设置 HTTP 代理例外可能仍会经过 TUN。
+- 若浏览器打不开认证页，且 Clash 日志对该域名报 `dns resolve failed`，可在现有 `hosts` 中添加以下映射，保留其他条目。脚本自身通过 curl 的 `--resolve` 指定地址，无需依赖此映射。
+
+```yaml
+hosts:
+  portal.csu.edu.cn: 10.1.1.1
+```
+
 ## macOS / Linux / OpenWrt
 ### 安装
 

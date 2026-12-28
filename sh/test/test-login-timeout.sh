@@ -97,6 +97,14 @@ EOF
         return
     fi
 
+    if grep -qxF 'https://portal.csu.edu.cn:802/eportal/portal/login' "$args_log" &&
+       grep -qxF 'portal.csu.edu.cn:802:10.1.1.1' "$args_log" &&
+       ! grep -Eq '^(-k|--insecure)$' "$args_log"; then
+        pass "$label 登录时保留域名校验证书"
+    else
+        fail "$label 登录请求" "expected verified portal HTTPS"
+    fi
+
     if has_positive_int_flag "--connect-timeout" "$args_log" && \
        has_positive_int_flag "--max-time" "$args_log" && \
        grep -qF -- "user_account=20230001@cmccn" "$args_log"; then
