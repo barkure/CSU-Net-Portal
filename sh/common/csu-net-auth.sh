@@ -74,7 +74,30 @@ validate_config() {
     esac
 }
 
+# 认证前 DNS 或系统代理可能不可用。连接校园网 IP，仍按学校域名校验证书。
+portal_request() {
+    endpoint=$1
+    shift
+    curl -q -fsS --noproxy '*' --resolve portal.csu.edu.cn:802:10.1.1.1 \
+        "https://portal.csu.edu.cn:802/eportal/portal/$endpoint" "$@"
+}
+
 is_online() {
+    # online_list 可能返回 JSONP，列表中也可能有同一账号的其他设备。
+    if sessions=$(portal_request online_list --connect-timeout 2 --max-time 5 2>/dev/null); then
+        sessions=$(printf '%s' "$sessions" | tr -d '[:space:]')
+        if printf '%s' "$sessions" | grep -Eq '"result":(1|"1")[,}]'; then
+            devices=$(printf '%s' "$sessions" | sed -n 's/.*"list":\(\[[^]]*\]\).*/\1/p')
+            if printf '%s' "$devices" | grep -Eq '"is_owner_ip":(1|"1")[,}]'; then
+                return 0
+            fi
+            if [ "$devices" = '[]' ] || printf '%s' "$devices" | grep -Eq '"is_owner_ip":(0|"0")[,}]'; then
+                return 1
+            fi
+        fi
+    fi
+
+    # 旧网关或状态接口不可用时保留原探测方式。
     curl -fsS --max-time 5 http://captive.apple.com/hotspot-detect.html 2>/dev/null | grep -q "Success"
 }
 
@@ -99,9 +122,8 @@ login() {
         USER_ACCOUNT="$USERNAME"
     fi
 
-    URL="https://10.1.1.1:802/eportal/portal/login"
     log "Authenticating as: $USER_ACCOUNT"
-    response=$(curl -k -fsS --connect-timeout 5 --max-time 10 -G "$URL" \
+    response=$(portal_request login --connect-timeout 5 --max-time 10 -G \
         --data-urlencode "user_account=$USER_ACCOUNT" \
         --data-urlencode "user_password=$PASSWORD" 2>&1 || true)
 

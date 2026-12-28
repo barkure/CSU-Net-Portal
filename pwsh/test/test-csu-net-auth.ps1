@@ -128,6 +128,42 @@ $USERNAME = ""
 $PASSWORD = ""
 $TYPE = "1"
 '@
+# 校园网状态与外网探测结果不一致时，以本机的在线记录为准。
+$onlineHarness = New-Harness -Name "run-online" -Body @'
+function curl.exe {
+    if ($args -contains 'https://portal.csu.edu.cn:802/eportal/portal/online_list') {
+        if ($args -contains '-k' -or $args -notcontains '--noproxy' -or $args -notcontains 'portal.csu.edu.cn:802:10.1.1.1') { throw 'Unexpected TLS options' }
+        $global:LASTEXITCODE = [int]$env:CSU_PORTAL_EXIT
+        return $env:CSU_PORTAL
+    }
+    $global:LASTEXITCODE = 0
+    return $env:CSU_APPLE
+}
+Test-Online
+'@
+
+function Test-OnlineCase($Label, $Portal, $Apple, $Expected, $ExitCode = 0) {
+    $output = Invoke-Harness -HarnessPath $onlineHarness -Env @{
+        CSU_PORTAL = $Portal
+        CSU_APPLE = $Apple
+        CSU_PORTAL_EXIT = "$ExitCode"
+    }
+    if ($output -eq "$Expected") { Write-Pass "online [$Label]" }
+    else { Write-Fail "online [$Label]" "$Expected" $output }
+}
+
+Test-OnlineCase "owner online" 'jsonpReturn({"result":1,"list":[{"is_owner_ip":"1"}]});' '' $true
+Test-OnlineCase "multiple devices" '{"result":"1","list":[{"is_owner_ip":0},{"is_owner_ip":1}]}' '' $true
+Test-OnlineCase "other device" '{"result":1,"list":[{"is_owner_ip":0}]}' 'Success' $false
+Test-OnlineCase "empty list" '{"result":1,"list":[],"total":0}' 'Success' $false
+Test-OnlineCase "unknown response" '<html>unavailable</html>' 'Success' $true
+Test-OnlineCase "missing list" '{"result":1,"is_owner_ip":1}' '' $false
+Test-OnlineCase "missing owner" '{"result":1,"list":[{}]}' 'Success' $true
+Test-OnlineCase "invalid owner" '{"result":1,"list":[{"is_owner_ip":10}]}' '' $false
+Test-OnlineCase "portal error" '{"result":0,"list":[{"is_owner_ip":1}]}' '' $false
+Test-OnlineCase "partial response" '{"result":1,"list":[{"is_owner_ip":0}]}' 'Success' $true 28
+Test-OnlineCase "both probes failed" '' '' $false 28
+
 # 登录响应解析
 
 $responseHarness = New-Harness -Name "run-response" -Body @'
@@ -165,6 +201,8 @@ Test-ResponseCase -Label "empty" -Response '' -ExpectPrefix "ERR:" -ExpectMessag
 # Invoke-Login：替身拦截 curl，不联网。
 $loginHarness = New-Harness -Name "run-login" -Body @'
 function curl.exe {
+    if ($args -contains '-k' -or $args -notcontains 'https://portal.csu.edu.cn:802/eportal/portal/login' -or
+        $args -notcontains 'portal.csu.edu.cn:802:10.1.1.1') { throw 'Unexpected portal login route' }
     $args | Set-Content -LiteralPath $env:CSU_STUB_ARGS_FILE
     $env:CSU_STUB_RESPONSE
 }

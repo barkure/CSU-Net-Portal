@@ -97,7 +97,28 @@ function Get-UserAccount {
     return $USERNAME
 }
 
+# 认证前 DNS 或系统代理可能不可用。连接校园网 IP，仍按学校域名校验证书。
+function Invoke-PortalRequest {
+    param([string]$Endpoint)
+    & curl.exe -q -fsS --noproxy '*' --resolve portal.csu.edu.cn:802:10.1.1.1 `
+        "https://portal.csu.edu.cn:802/eportal/portal/$Endpoint" @args
+}
+
 function Test-Online {
+    try {
+        $response = (Invoke-PortalRequest online_list --connect-timeout 2 --max-time 5 2>$null) -join "`n"
+        if ($LASTEXITCODE -eq 0) {
+            $sessions = ($response -replace '(?s)^\s*jsonpReturn\((.*)\);?\s*$', '$1') | ConvertFrom-Json
+            if ([string]$sessions.result -eq "1" -and $sessions.list -is [array]) {
+                $owners = $sessions.list.is_owner_ip
+                if ($owners -contains "1") { return $true }
+                if ($owners -contains "0" -or $sessions.list.Count -eq 0) { return $false }
+            }
+        }
+    } catch {
+        # 旧网关或状态接口不可用时保留原探测方式。
+    }
+
     try {
         $response = & curl.exe -fsS --max-time 5 "http://captive.apple.com/hotspot-detect.html" 2>$null
         return $response -match "Success"
@@ -132,11 +153,10 @@ function Get-LoginResponseMessage {
 
 function Invoke-Login {
     $userAccount = Get-UserAccount
-    $url = "https://10.1.1.1:802/eportal/portal/login"
 
     Write-Log "Authenticating as: $userAccount"
     try {
-        $response = & curl.exe -k -fsS --connect-timeout 5 --max-time 10 -G $url `
+        $response = Invoke-PortalRequest login --connect-timeout 5 --max-time 10 -G `
             --data-urlencode "user_account=$userAccount" `
             --data-urlencode "user_password=$PASSWORD" 2>&1
     } catch {
